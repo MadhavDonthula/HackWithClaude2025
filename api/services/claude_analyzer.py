@@ -10,7 +10,55 @@ from typing import Any, Dict, List
 from anthropic import Anthropic, APIStatusError
 
 LOGGER = logging.getLogger(__name__)
-DEFAULT_MODEL = "claude-3-5-sonnet-20241022"
+DEFAULT_MODEL = "claude-sonnet-4-20250514"
+
+
+def _strip_markdown_json(text: str) -> str:
+    """Remove markdown code fences from JSON responses."""
+    text = text.strip()
+    # Remove ```json or ``` wrappers
+    if text.startswith("```"):
+        # Find the first newline after ```
+        first_newline = text.find("\n")
+        if first_newline != -1:
+            text = text[first_newline + 1:]
+        # Remove trailing ```
+        if text.endswith("```"):
+            text = text[:-3]
+    return text.strip()
+
+
+def _repair_truncated_json(text: str) -> str:
+    """Attempt to repair JSON with unterminated strings or incomplete structures."""
+    # Count quotes (accounting for escaped quotes)
+    quote_count = 0
+    i = 0
+    while i < len(text):
+        if text[i] == '\\' and i + 1 < len(text):
+            i += 2  # Skip escaped character
+            continue
+        if text[i] == '"':
+            quote_count += 1
+        i += 1
+    
+    # If odd number of quotes, the last string is unterminated
+    if quote_count % 2 == 1:
+        # Find the last quote position and close the string
+        last_quote = text.rfind('"')
+        if last_quote >= 0:
+            # Simply append closing quote at the end
+            text = text.rstrip() + '"'
+    
+    # Close any open braces/brackets
+    open_braces = text.count('{') - text.count('}')
+    open_brackets = text.count('[') - text.count(']')
+    
+    if open_braces > 0:
+        text += '}' * open_braces
+    if open_brackets > 0:
+        text += ']' * open_brackets
+    
+    return text
 
 
 def generate_combined_analysis(
@@ -40,9 +88,9 @@ def generate_combined_analysis(
     try:
         message = client.messages.create(
             model=DEFAULT_MODEL,
-            max_tokens=800,
+            max_tokens=2000,
             temperature=0.2,
-            system="Respond in valid JSON only; no markdown.",
+            system="Respond in valid JSON only; no markdown. Ensure all strings are properly closed.",
             messages=[
                 {
                     "role": "user",
@@ -55,9 +103,31 @@ def generate_combined_analysis(
                 }
             ],
         )
-        raw_text = message.content[0].text
+        raw_text = _extract_text(message)
         LOGGER.info("Claude response received", extra={"length": len(raw_text)})
-        data = json.loads(raw_text)
+        
+        # Strip markdown code fences if present
+        cleaned_text = _strip_markdown_json(raw_text)
+        
+        try:
+            data = json.loads(cleaned_text)
+        except json.JSONDecodeError as parse_exc:
+            LOGGER.warning(
+                "Initial JSON parse failed, attempting repair: %s",
+                cleaned_text[:250],
+            )
+            # Try to repair truncated JSON
+            repaired = _repair_truncated_json(cleaned_text)
+            try:
+                data = json.loads(repaired)
+                LOGGER.info("JSON repair successful")
+            except json.JSONDecodeError:
+                LOGGER.warning(
+                    "JSON repair failed: %s",
+                    repaired[:250],
+                    exc_info=parse_exc,
+                )
+                raise
         return data
     except (APIStatusError, json.JSONDecodeError, ValueError) as exc:
         LOGGER.exception("Claude analysis failed; returning heuristic output")
@@ -136,3 +206,21 @@ def _fallback_analysis(
         "adaptation_priority": adaptation,
         "analysis": " | ".join(qualitative_notes),
     }
+
+
+def _extract_text(message: Any) -> str:
+    """Combine textual segments from the Claude response."""
+
+    content = getattr(message, "content", []) or []
+    text_chunks: list[str] = []
+    for part in content:
+        if isinstance(part, dict):
+            if part.get("type") == "text":
+                text_chunks.append(part.get("text", ""))
+        else:
+            if getattr(part, "type", None) == "text":
+                text_chunks.append(getattr(part, "text", ""))
+    combined = "".join(text_chunks).strip()
+    if not combined:
+        raise ValueError("Claude returned no text content to parse")
+    return combined

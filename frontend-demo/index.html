@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Climate Adaptation Finance Intelligence</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  </head>
+  <body class="bg-slate-950 text-slate-100 min-h-screen">
+    <div class="max-w-7xl mx-auto px-4 py-10 space-y-8">
+      <header class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+            <h1 class="text-4xl font-semibold">Climate Adaptation Finance Intelligence</h1>
+          </div>
+          <button id="export-btn" class="bg-slate-100 text-slate-900 font-semibold px-4 py-2 rounded-lg shadow">
+            Export Report
+          </button>
+        </div>
+      </header>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <h2 class="text-2xl font-semibold">Hazard Analysis Inputs</h2>
+          <button onclick="analyzeRisk(event)" class="bg-green-500 hover:bg-green-400 text-white font-semibold px-5 py-2.5 rounded-xl transition-opacity">
+            Run Analysis
+          </button>
+        </div>
+        <div class="grid lg:grid-cols-4 gap-4">
+          <label class="block">
+            <span class="text-xs uppercase text-slate-400">Address (or leave blank for coordinates)</span>
+            <input id="address" placeholder="Berkeley, CA" class="input" />
+          </label>
+          <label class="block">
+            <span class="text-xs uppercase text-slate-400">Latitude</span>
+            <input id="latitude" type="number" step="0.0001" class="input" />
+          </label>
+          <label class="block">
+            <span class="text-xs uppercase text-slate-400">Longitude</span>
+            <input id="longitude" type="number" step="0.0001" class="input" />
+          </label>
+          <label class="block">
+            <span class="text-xs uppercase text-slate-400">Radius (miles)</span>
+            <input id="radius" type="number" value="50" class="input" />
+          </label>
+        </div>
+        <div class="grid lg:grid-cols-4 gap-4">
+          <label class="block">
+            <span class="text-xs uppercase text-slate-400">Earthquake Days</span>
+            <input id="eq-days" type="number" value="30" class="input" />
+          </label>
+          <label class="block">
+            <span class="text-xs uppercase text-slate-400">Wildfire Days</span>
+            <input id="wf-days" type="number" value="7" class="input" />
+          </label>
+          <label class="block">
+            <span class="text-xs uppercase text-slate-400">Earthquake Radius (mi)</span>
+            <input id="eq-radius" type="number" value="75" class="input" />
+          </label>
+          <label class="block">
+            <span class="text-xs uppercase text-slate-400">Wildfire Radius (mi)</span>
+            <input id="wf-radius" type="number" value="75" class="input" />
+          </label>
+        </div>
+      </section>
+
+      <section class="grid md:grid-cols-2 xl:grid-cols-4 gap-4 hidden" id="headline-metrics">
+        <!-- metrics populated by JS -->
+      </section>
+
+      <section class="grid xl:grid-cols-2 gap-4 hidden" id="charts-row">
+        <div class="panel">
+          <div class="flex items-center justify-between mb-3">
+        <div>
+              <p class="text-xs uppercase text-slate-400">Expected Annual Loss by Hazard</p>
+              <p class="text-lg font-semibold">Climate risk exposure over time</p>
+        </div>
+      </div>
+          <canvas id="hazardChart" height="280"></canvas>
+        </div>
+        <div class="panel">
+          <div class="flex items-center justify-between mb-3">
+        <div>
+              <p class="text-xs uppercase text-slate-400">Loss Projection</p>
+              <p class="text-lg font-semibold">With vs. Without Adaptation</p>
+            </div>
+          </div>
+          <canvas id="lossChart" height="280"></canvas>
+        </div>
+    </section>
+
+      <section class="panel space-y-5 hidden" id="adaptation-section">
+        <div class="grid sm:grid-cols-4 gap-4 text-center">
+        <div>
+            <p class="text-xs uppercase text-slate-400">Total Investment</p>
+            <p id="total-investment" class="text-3xl font-semibold">$0</p>
+        </div>
+        <div>
+            <p class="text-xs uppercase text-slate-400">Lifetime Savings</p>
+            <p id="lifetime-savings" class="text-3xl font-semibold text-emerald-400">$0</p>
+        </div>
+        <div>
+            <p class="text-xs uppercase text-slate-400">Avg ROI</p>
+            <p id="avg-roi" class="text-3xl font-semibold">0%</p>
+        </div>
+        <div>
+            <p class="text-xs uppercase text-slate-400">Risk Reduction</p>
+            <p id="risk-reduction" class="text-3xl font-semibold">0%</p>
+      </div>
+        </div>
+        <div>
+          <div id="adaptation-table" class="mt-4 space-y-3">
+            <!-- rows injected -->
+          </div>
+        </div>
+      </section>
+
+      <section class="grid xl:grid-cols-2 gap-4 hidden" id="scenarios-recommendations-section">
+        <div class="panel">
+          <h3 class="text-xl font-semibold mb-4">Scenario Comparison</h3>
+          <div class="grid md:grid-cols-3 gap-4" id="scenario-cards"></div>
+        </div>
+        <div class="panel">
+          <h3 class="text-xl font-semibold mb-4">Top Recommendations</h3>
+          <div id="recommendations-list" class="space-y-3"></div>
+        </div>
+    </section>
+
+      <section class="panel hidden" id="api-trace-section">
+        <h3 class="text-xl font-semibold mb-3">API Response Trace</h3>
+        <pre id="raw-json" class="bg-slate-950 border border-slate-800 rounded-2xl p-4 overflow-x-auto">{}</pre>
+      </section>
+    </div>
+
+    <style>
+      .panel {
+        background: #0f172a;
+        border: 1px solid #1e2a40;
+        border-radius: 24px;
+        padding: 1.5rem;
+      }
+      .input {
+        width: 100%;
+        margin-top: 0.35rem;
+        border-radius: 0.75rem;
+        padding: 0.65rem 0.9rem;
+        border: 1px solid #1f2937;
+        background: #020617;
+        color: #e2e8f0;
+      }
+    </style>
+
+    <script>
+      const BASE = "http://127.0.0.1:8000";
+      let hazardChart;
+      let lossChart;
+
+      const headlineConfig = [
+        { id: "current-eal", label: "Current EAL" },
+        { id: "projected-eal", label: "Projected EAL (2050)" },
+        { id: "annual-savings", label: "Annual Savings" },
+        { id: "net-benefit", label: "Net Adaptation Benefit" },
+      ];
+
+      function usd(value) {
+        if (value === undefined || value === null) return "--";
+        const abs = Math.abs(value);
+        const suffix = abs >= 1_000 ? "$" + (abs / 1000).toFixed(0) + "K" : "$" + abs.toLocaleString();
+        return value < 0 ? "-" + suffix : suffix;
+      }
+
+      function renderHeadlineMetrics(data) {
+        const container = document.getElementById("headline-metrics");
+        container.innerHTML = "";
+        const netBenefit = data.lifetimeSavings - data.totalInvestment;
+        const metrics = [
+          { id: "current-eal", label: "Current EAL", value: usd(data.currentEAL) },
+          { id: "projected-eal", label: "Projected EAL (2050)", value: usd(data.projectedEAL2050) },
+          { id: "annual-savings", label: "Annual Savings", value: usd(data.annualSavings) },
+          { id: "net-benefit", label: "Net Adaptation Benefit", value: usd(netBenefit) },
+        ];
+        metrics.forEach((metric) => {
+          const card = document.createElement("div");
+          card.className = "panel";
+          card.innerHTML = `<p class="text-xs uppercase text-slate-400">${metric.label}</p>
+            <p class="text-3xl font-semibold mt-2">${metric.value}</p>`;
+          container.appendChild(card);
+        });
+      }
+
+      function renderCharts(data) {
+        if (hazardChart) hazardChart.destroy();
+        if (lossChart) lossChart.destroy();
+        const hazardCtx = document.getElementById("hazardChart").getContext("2d");
+        const lossCtx = document.getElementById("lossChart").getContext("2d");
+
+        hazardChart = new Chart(hazardCtx, {
+          type: "bar",
+          data: {
+            labels: data.ealByHazard.map((i) => i.hazard),
+            datasets: [
+              {
+                label: "Current",
+                data: data.ealByHazard.map((i) => i.current),
+                backgroundColor: "#f97316",
+              },
+              {
+                label: "2030",
+                data: data.ealByHazard.map((i) => i.projected2030),
+                backgroundColor: "#14b8a6",
+              },
+              {
+                label: "2050",
+                data: data.ealByHazard.map((i) => i.projected2050),
+                backgroundColor: "#22c55e",
+              },
+            ],
+          },
+          options: {
+            scales: {
+              x: { stacked: false },
+              y: { beginAtZero: true },
+            },
+          },
+        });
+
+        lossChart = new Chart(lossCtx, {
+          type: "line",
+          data: {
+            labels: data.lossProjection.map((i) => i.year),
+            datasets: [
+              {
+                label: "Without Adaptation",
+                data: data.lossProjection.map((i) => i.withoutAdaptation),
+                borderColor: "#ef4444",
+                tension: 0.3,
+                fill: false,
+              },
+              {
+                label: "With Adaptation",
+                data: data.lossProjection.map((i) => i.withAdaptation),
+                borderColor: "#10b981",
+                tension: 0.3,
+                fill: false,
+              },
+            ],
+          },
+          options: {
+            plugins: { legend: { position: "bottom" } },
+          },
+        });
+      }
+
+      function renderAdaptationTable(data) {
+        const wrapper = document.getElementById("adaptation-table");
+        wrapper.innerHTML = "";
+        data.adaptationMeasures.forEach((measure) => {
+          const row = document.createElement("div");
+          row.className = "flex flex-col md:flex-row md:items-center md:justify-between gap-3 border border-slate-800 rounded-2xl p-4";
+          row.innerHTML = `
+            <div>
+              <p class="font-semibold text-lg">${measure.title}</p>
+              <p class="text-sm text-slate-400">${measure.engineeringNotes}</p>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+              <div>
+                <p class="text-slate-400">Cost</p>
+                <p class="font-semibold">${usd(measure.cost)}</p>
+              </div>
+              <div>
+                <p class="text-slate-400">Annual Savings</p>
+                <p class="font-semibold">${usd(measure.annualSavings)}</p>
+              </div>
+              <div>
+                <p class="text-slate-400">ROI</p>
+                <p class="font-semibold text-emerald-400">${measure.roi}%</p>
+              </div>
+              <div>
+                <p class="text-slate-400">Payback</p>
+                <p class="font-semibold">${measure.paybackYears} yrs</p>
+              </div>
+            </div>`;
+          wrapper.appendChild(row);
+        });
+        document.getElementById("total-investment").textContent = usd(data.totalInvestment);
+        document.getElementById("lifetime-savings").textContent = usd(data.lifetimeSavings);
+        document.getElementById("avg-roi").textContent = data.avgRoi + "%";
+        document.getElementById("risk-reduction").textContent = data.riskReduction + "%";
+      }
+
+      function renderScenarios(data) {
+        const scenarios = data.scenarios;
+        const container = document.getElementById("scenario-cards");
+        container.innerHTML = "";
+        scenarios.forEach((scenario) => {
+          const div = document.createElement("div");
+          div.className = "border border-slate-800 rounded-2xl p-5 bg-slate-950";
+          div.innerHTML = `
+            <p class="text-xs uppercase text-slate-400">${scenario.name}</p>
+            <p class="text-2xl font-semibold mt-2">${usd(scenario.upfrontCost)}</p>
+            <div class="mt-4 text-sm space-y-1">
+              <p>EAL (2050): <strong>${usd(scenario.ealAfter)}</strong></p>
+              <p>10-yr savings: <strong class="text-emerald-400">${usd(scenario.tenYearSavings)}</strong></p>
+              <p>ROI: <strong>${scenario.roi === "N/A" ? "N/A" : scenario.roi + "%"}</strong></p>
+            </div>`;
+          container.appendChild(div);
+        });
+      }
+
+      function renderRecommendations(data) {
+        const container = document.getElementById("recommendations-list");
+        container.innerHTML = "";
+        const recommendations = data.recommendations || [];
+        if (recommendations.length === 0) {
+          container.innerHTML = '<p class="text-slate-400">No recommendations available.</p>';
+          return;
+        }
+        recommendations.forEach((rec, idx) => {
+          const div = document.createElement("div");
+          div.className = "border border-slate-800 rounded-xl p-4 bg-slate-950";
+          const roiNum = typeof rec.roi === 'string' ? parseFloat(rec.roi.replace('%', '')) : (rec.roi || 0);
+          const roiColor = roiNum > 300 ? 'text-emerald-400' : roiNum > 100 ? 'text-yellow-400' : 'text-slate-300';
+          div.innerHTML = `
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex-1">
+                <p class="font-semibold text-lg">${idx + 1}. ${rec.measure}</p>
+                <p class="text-sm text-slate-400 mt-1">${rec.description || 'No description available.'}</p>
+              </div>
+              <div class="text-right">
+                <p class="text-xs text-slate-400">ROI</p>
+                <p class="text-xl font-semibold ${roiColor}">${typeof rec.roi === 'string' ? rec.roi : (rec.roi + '%')}</p>
+                <p class="text-xs text-slate-400 mt-1">Payback: ${rec.payback_years || 'N/A'} yrs</p>
+              </div>
+            </div>`;
+          container.appendChild(div);
+        });
+      }
+
+      function transformBackendData(api) {
+        const breakdown = api.risk_breakdown || {};
+        const timeline = api.timeline || [];
+        const financialImpact = api.financial_impact || {};
+        const adaptationPriority = api.adaptation_priority || [];
+        
+        // Calculate EAL from financial impact or risk score
+        const totalExpectedLoss = financialImpact.total_expected_loss || 0;
+        const baseEAL = totalExpectedLoss > 0 ? totalExpectedLoss / 10 : 85000;
+        const currentEAL = totalExpectedLoss > 0 ? Math.round(totalExpectedLoss / 10) : Math.round(baseEAL * (api.overall_risk_score / 100));
+        
+        // Project future EAL based on timeline probabilities
+        let projectedEAL2030 = currentEAL * 1.67;
+        let projectedEAL2050 = currentEAL * 2.56;
+        if (timeline.length > 0) {
+          const avgProbability = timeline.reduce((sum, t) => sum + (t.probability || 0), 0) / timeline.length;
+          projectedEAL2030 = Math.round(currentEAL * (1 + avgProbability * 0.67));
+          projectedEAL2050 = Math.round(currentEAL * (1 + avgProbability * 1.56));
+        } else {
+          projectedEAL2030 = Math.round(projectedEAL2030);
+          projectedEAL2050 = Math.round(projectedEAL2050);
+        }
+        
+        // Calculate EAL by hazard from breakdown percentages
+        const eqPercent = breakdown.earthquake || 0;
+        const wfPercent = breakdown.wildfire || 0;
+        const otherPercent = 100 - eqPercent - wfPercent;
+        
+        const ealByHazard = [
+          {
+            hazard: "Earthquake",
+            current: Math.round(currentEAL * eqPercent / 100),
+            projected2030: Math.round(projectedEAL2030 * eqPercent / 100),
+            projected2050: Math.round(projectedEAL2050 * eqPercent / 100),
+          },
+          {
+            hazard: "Wildfire",
+            current: Math.round(currentEAL * wfPercent / 100),
+            projected2030: Math.round(projectedEAL2030 * wfPercent / 100),
+            projected2050: Math.round(projectedEAL2050 * wfPercent / 100),
+          },
+          {
+            hazard: "Other Hazards",
+            current: Math.round(currentEAL * otherPercent / 100),
+            projected2030: Math.round(projectedEAL2030 * otherPercent / 100),
+            projected2050: Math.round(projectedEAL2050 * otherPercent / 100),
+          },
+        ];
+        
+        // Build loss projection from timeline and financial impact
+        const lossProjection = [];
+        const byYear = financialImpact.by_year || {};
+        const currentYear = new Date().getFullYear();
+        
+        // Use actual financial data if available
+        if (Object.keys(byYear).length > 0) {
+          const years = Object.keys(byYear).sort().map(y => parseInt(y));
+          years.forEach((year, idx) => {
+            const withoutVal = byYear[year] / 1000;
+            const withVal = idx === 0 ? withoutVal : withoutVal * 0.4; // Assume 60% reduction with adaptation
+            lossProjection.push({ year: year.toString(), withoutAdaptation: Math.round(withoutVal), withAdaptation: Math.round(withVal) });
+          });
+        } else {
+          // Generate projection from timeline
+          const years = [currentYear, currentYear + 2, currentYear + 4, currentYear + 6, currentYear + 11, currentYear + 16, currentYear + 26];
+          years.forEach((year, idx) => {
+            const factor = idx === 0 ? 1 : 1 + (idx * 0.15);
+            const withoutVal = (currentEAL * factor) / 1000;
+            const withVal = idx === 0 ? withoutVal : withoutVal * 0.4;
+            lossProjection.push({ year: year.toString(), withoutAdaptation: Math.round(withoutVal), withAdaptation: Math.round(withVal) });
+          });
+        }
+        
+        // Transform adaptation measures from API
+        const adaptationMeasures = adaptationPriority.map((rec, idx) => {
+          const roiNum = typeof rec.roi === 'string' ? parseFloat(rec.roi.replace('%', '')) : (rec.roi || 0);
+          // Estimate cost if not provided (based on typical adaptation costs)
+          const defaultCosts = [85000, 42000, 35000, 58000, 45000];
+          const cost = rec.cost || defaultCosts[idx % defaultCosts.length];
+          const paybackYears = rec.payback_years || 5;
+          const annualSavings = roiNum > 0 && paybackYears > 0 ? cost * (roiNum / 100) / paybackYears : cost * 0.15;
+          
+          return {
+            title: rec.measure,
+            cost: cost,
+            annualSavings: Math.round(annualSavings),
+            roi: typeof rec.roi === 'string' ? rec.roi : (roiNum > 0 ? roiNum + '%' : '15%'),
+            paybackYears: paybackYears,
+            engineeringNotes: rec.description || "Detailed engineering assessment required.",
+          };
+        });
+        
+        // Calculate totals from actual adaptation data
+        const totalInvestment = adaptationMeasures.reduce((sum, m) => sum + m.cost, 0);
+        const totalAnnualSavings = adaptationMeasures.reduce((sum, m) => sum + m.annualSavings, 0);
+        const lifetimeSavings = adaptationMeasures.reduce((sum, m) => {
+          const roiVal = typeof m.roi === 'string' ? parseFloat(m.roi.replace('%', '')) : (m.roi || 0);
+          return sum + (m.cost * (roiVal / 100));
+        }, 0);
+        const avgRoi = adaptationMeasures.length > 0 
+          ? Math.round(adaptationMeasures.reduce((sum, m) => {
+              const roiVal = typeof m.roi === 'string' ? parseFloat(m.roi.replace('%', '')) : (m.roi || 0);
+              return sum + roiVal;
+            }, 0) / adaptationMeasures.length)
+          : 0;
+        const riskReduction = currentEAL > 0 ? Math.min(100, Math.round((totalAnnualSavings / currentEAL) * 100)) : 0;
+        
+        // Calculate scenarios based on actual data
+        const moderateCost = Math.round(totalInvestment * 0.35);
+        const fullCost = totalInvestment;
+        const scenarios = [
+          { name: "No Adaptation", upfrontCost: 0, ealAfter: projectedEAL2050, tenYearSavings: 0, roi: "N/A" },
+          { 
+            name: "Moderate Adaptation", 
+            upfrontCost: moderateCost, 
+            ealAfter: Math.round(projectedEAL2050 * 0.6), 
+            tenYearSavings: Math.round((projectedEAL2050 * 0.4) * 10), 
+            roi: moderateCost > 0 ? Math.round(((projectedEAL2050 * 0.4 * 10) / moderateCost) * 100) : 0
+          },
+          { 
+            name: "Full Adaptation", 
+            upfrontCost: fullCost, 
+            ealAfter: Math.round(projectedEAL2050 * 0.2), 
+            tenYearSavings: Math.round((projectedEAL2050 * 0.8) * 10), 
+            roi: fullCost > 0 ? Math.round(((projectedEAL2050 * 0.8 * 10) / fullCost) * 100) : 0
+          },
+        ];
+        
+        return {
+          currentEAL,
+          projectedEAL2030,
+          projectedEAL2050,
+          ealByHazard,
+          lossProjection,
+          adaptationMeasures,
+          totalInvestment,
+          lifetimeSavings: Math.round(lifetimeSavings),
+          avgRoi,
+          riskReduction,
+          annualSavings: totalAnnualSavings,
+          scenarios,
+          recommendations: adaptationPriority.slice(0, 5), // Top 5 for recommendations section
+        };
+      }
+
+      async function analyzeRisk(event) {
+        const button = event?.target || document.querySelector('button[onclick*="analyzeRisk"]');
+        const originalText = button.textContent;
+        button.disabled = true;
+        button.textContent = "Analyzing...";
+        button.classList.add("opacity-50", "cursor-not-allowed");
+        
+        try {
+          const addressVal = document.getElementById("address").value.trim();
+          const latVal = document.getElementById("latitude").value.trim();
+          const lngVal = document.getElementById("longitude").value.trim();
+          
+        const payload = {
+            ...(addressVal ? { address: addressVal } : {}),
+            ...(latVal ? { latitude: parseFloat(latVal) } : {}),
+            ...(lngVal ? { longitude: parseFloat(lngVal) } : {}),
+          radius: Number(document.getElementById("radius").value) || 50,
+          earthquake_days: Number(document.getElementById("eq-days").value) || 30,
+          wildfire_days: Number(document.getElementById("wf-days").value) || 7,
+        };
+          
+        const res = await fetch(`${BASE}/api/analyze-risk/`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          
+          if (!res.ok) {
+            const error = await res.json();
+            alert(`Error: ${error.detail || JSON.stringify(error)}`);
+            return;
+          }
+        
+        const data = await res.json();
+        document.getElementById("raw-json").textContent = JSON.stringify(data, null, 2);
+        const transformed = transformBackendData(data);
+        
+        // Show all result sections
+        document.getElementById("headline-metrics").classList.remove("hidden");
+        document.getElementById("charts-row").classList.remove("hidden");
+        document.getElementById("adaptation-section").classList.remove("hidden");
+        document.getElementById("scenarios-recommendations-section").classList.remove("hidden");
+        document.getElementById("api-trace-section").classList.remove("hidden");
+        
+        renderHeadlineMetrics(transformed);
+        renderCharts(transformed);
+        renderAdaptationTable(transformed);
+        renderScenarios(transformed);
+        renderRecommendations(transformed);
+        
+        // Scroll to results
+        document.getElementById("headline-metrics").scrollIntoView({ behavior: "smooth", block: "start" });
+        } finally {
+          // Restore button state
+          button.disabled = false;
+          button.textContent = originalText;
+          button.classList.remove("opacity-50", "cursor-not-allowed");
+        }
+      }
+
+      // Don't show placeholder data on load - wait for user to run analysis
+    </script>
+  </body>
+</html>

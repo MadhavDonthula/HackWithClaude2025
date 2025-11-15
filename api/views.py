@@ -15,7 +15,7 @@ from .serializers import (
     EarthquakeQuerySerializer,
     WildfireQuerySerializer,
 )
-from .services import claude_analyzer, earthquake_service, wildfire_service
+from .services import claude_analyzer, earthquake_service, state_data, wildfire_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -36,18 +36,34 @@ class AnalyzeRiskView(APIView):
         except RuntimeError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         radius = validated.get("radius", 50.0)
+        # Detect state from address if provided
+        state_abbr = None
+        address = validated.get("address")
+        if address:
+            state_abbr = state_data.detect_state_from_address(address)
+        # If no state detected from address, try to match coordinates
+        if not state_abbr:
+            min_dist = float('inf')
+            for abbr, (state_lat, state_lng) in state_data.STATE_COORDINATES.items():
+                dist = ((latitude - state_lat) ** 2 + (longitude - state_lng) ** 2) ** 0.5
+                if dist < min_dist and dist < 5.0:  # Within ~5 degrees
+                    min_dist = dist
+                    state_abbr = abbr
+        
         try:
             earthquake_payload = earthquake_service.fetch_earthquake_data(
                 latitude=latitude,
                 longitude=longitude,
                 radius_miles=radius,
                 days=validated.get("earthquake_days", 30),
+                state_abbr=state_abbr,
             )
             wildfire_payload = wildfire_service.fetch_wildfire_data(
                 latitude=latitude,
                 longitude=longitude,
                 radius_miles=radius,
                 days=validated.get("wildfire_days", 7),
+                state_abbr=state_abbr,
             )
             analysis = claude_analyzer.generate_combined_analysis(
                 earthquakes=earthquake_payload["earthquakes"],
@@ -55,9 +71,12 @@ class AnalyzeRiskView(APIView):
                 earthquake_risk=earthquake_payload["aggregate_risk"],
                 wildfire_risk=wildfire_payload["aggregate_risk"],
             )
-        except RuntimeError as exc:
-            LOGGER.exception("Risk analysis failed")
-            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        except (RuntimeError, ValueError, KeyError, TypeError) as exc:
+            LOGGER.exception("Risk analysis failed: %s", exc)
+            return Response({"detail": f"Analysis error: {str(exc)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception as exc:
+            LOGGER.exception("Unexpected error during risk analysis")
+            return Response({"detail": "An unexpected error occurred. Please check server logs."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         response_payload = {
             "overall_risk_score": analysis.get("overall_risk_score", 0),
